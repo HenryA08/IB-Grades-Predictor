@@ -5,7 +5,7 @@ IB Subject Grade Predictor (fixed)
 
 Fixes included:
 - Robust initialization of topic proficiencies (avoids useMemo->useState mismatch)
-- Guards around navigator/window usage so it won't throw during SSR (Next.js)
+- Guards around navigator/window usage so it won't throw during SSR 
 - Cleaner dependencies for hooks
 - Minor code style improvements
 */
