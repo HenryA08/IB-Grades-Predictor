@@ -1,0 +1,379 @@
+/*
+IB Subject Grade Predictor (fixed)
+- Single-file React component (default export)
+- Tailwind classes used for styling (no Tailwind import here; deploy to Vercel using CRA or Next.js with Tailwind configured)
+
+Fixes included:
+- Robust initialization of topic proficiencies (avoids useMemo->useState mismatch)
+- Guards around navigator/window usage so it won't throw during SSR (Next.js)
+- Cleaner dependencies for hooks
+- Minor code style improvements
+*/
+
+import React, { useState, useMemo, useEffect } from "react";
+
+const SUBJECTS = {
+  "Maths AA HL": {
+    iaWeight: 0.20,
+    papers: [
+      { name: "Paper 1", weight: 0.30 },
+      { name: "Paper 2", weight: 0.30 },
+      { name: "Paper 3", weight: 0.20 }
+    ],
+    topics: [
+      { name: "Algebra & Functions", pct: 18 },
+      { name: "Calculus", pct: 22 },
+      { name: "Trigonometry", pct: 10 },
+      { name: "Statistics", pct: 12 },
+      { name: "Vectors & Geometry", pct: 12 },
+      { name: "Modelling", pct: 10 },
+      { name: "Probability", pct: 16 }
+    ]
+  },
+
+  "Economics HL": {
+    iaWeight: 0.20,
+    papers: [
+      { name: "Paper 1", weight: 0.30 },
+      { name: "Paper 2", weight: 0.40 },
+      { name: "Paper 3", weight: 0.10 }
+    ],
+    topics: [
+      { name: "Microeconomics", pct: 25 },
+      { name: "Macroeconomics", pct: 25 },
+      { name: "International Economics", pct: 20 },
+      { name: "Development Economics", pct: 15 },
+      { name: "Theory & Data Interpretation", pct: 15 }
+    ]
+  },
+
+  "Biology HL": {
+    iaWeight: 0.20,
+    papers: [
+      { name: "Paper 1", weight: 0.36 },
+      { name: "Paper 2", weight: 0.44 }
+    ],
+    topics: [
+      { name: "Cell Biology", pct: 18 },
+      { name: "Genetics", pct: 16 },
+      { name: "Ecology", pct: 14 },
+      { name: "Evolution", pct: 12 },
+      { name: "Human Physiology", pct: 20 },
+      { name: "Biochemistry", pct: 10 },
+      { name: "Practical Skills/Investigations", pct: 10 }
+    ]
+  },
+
+  "English A LangLit HL": {
+    iaWeight: 0.20,
+    papers: [
+      { name: "Paper 1", weight: 0.40 },
+      { name: "Paper 2", weight: 0.40 }
+    ],
+    topics: [
+      { name: "Textual Analysis", pct: 35 },
+      { name: "Comparative", pct: 25 },
+      { name: "Context & Perspective", pct: 20 },
+      { name: "Language & Stylistic Devices", pct: 20 }
+    ]
+  }
+};
+
+const proficiencyToPercent = (prof) => {
+  // Map a 1-5 self-rating to an expected percent performance in that topic
+  switch (prof) {
+    case 5:
+      return 0.90; // excellent
+    case 4:
+      return 0.80; // very good
+    case 3:
+      return 0.65; // average
+    case 2:
+      return 0.45; // below average
+    case 1:
+      return 0.25; // poor
+    default:
+      return 0.65;
+  }
+};
+
+const percentToIBGrade = (p) => {
+  // Conservative approximate mapping of overall % -> IB grade (1-7)
+  if (p >= 90) return 7;
+  if (p >= 80) return 6;
+  if (p >= 70) return 5;
+  if (p >= 60) return 4;
+  if (p >= 50) return 3;
+  if (p >= 35) return 2;
+  return 1;
+};
+
+export default function IBGradePredictor() {
+  const subjectKeys = Object.keys(SUBJECTS);
+  const [subject, setSubject] = useState(subjectKeys[0]);
+
+  const config = useMemo(() => SUBJECTS[subject], [subject]);
+
+  // IA percent (0-100)
+  const [iaPercent, setIaPercent] = useState(70);
+
+  // Initialize proficiencies based on currently selected subject
+  const makeInitialProfs = (sub) => {
+    const obj = {};
+    const topics = SUBJECTS[sub].topics || [];
+    topics.forEach((t) => (obj[t.name] = 3));
+    return obj;
+  };
+
+  const [profs, setProfs] = useState(() => makeInitialProfs(subject));
+
+  // Manual exam override
+  const [manualExam, setManualExam] = useState(false);
+  const [manualExamPercent, setManualExamPercent] = useState(75);
+
+  // When subject changes, reset proficiencies to sensible defaults
+  useEffect(() => {
+    setProfs(makeInitialProfs(subject));
+    setManualExam(false);
+  }, [subject]);
+
+  const examPredPercent = useMemo(() => {
+    if (manualExam) return manualExamPercent;
+
+    const topics = config.topics || [];
+    const total = topics.reduce((acc, t) => acc + (t.pct || 0), 0) || 100;
+    let score = 0;
+    topics.forEach((t) => {
+      const prof = profs[t.name] || 3;
+      const expected = proficiencyToPercent(prof) * 100; // percent for that topic
+      score += ((t.pct || 0) / total) * expected;
+    });
+    return Math.round(score * 10) / 10; // one decimal
+  }, [profs, config, manualExam, manualExamPercent]);
+
+  const finalPercent = useMemo(() => {
+    const iaW = config.iaWeight || 0.2;
+    const examW = 1 - iaW;
+    return Math.round((iaPercent * iaW + examPredPercent * examW) * 10) / 10;
+  }, [iaPercent, examPredPercent, config]);
+
+  const predictedGrade = percentToIBGrade(finalPercent);
+
+  const gradeColor = (g) => {
+    switch (g) {
+      case 7:
+        return "bg-gradient-to-r from-blue-600 to-blue-400 text-white";
+      case 6:
+        return "bg-blue-500 text-white";
+      case 5:
+        return "bg-indigo-500 text-white";
+      case 4:
+        return "bg-yellow-400 text-black";
+      case 3:
+        return "bg-orange-400 text-black";
+      case 2:
+        return "bg-red-400 text-white";
+      default:
+        return "bg-red-600 text-white";
+    }
+  };
+
+  const copySummary = () => {
+    const text = `${subject} — Predicted IB grade: ${predictedGrade} (final ${finalPercent}%). IA ${iaPercent}% | Exam ${examPredPercent}%`;
+    if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {
+        // fallback alert if clipboard fails
+        if (typeof window !== "undefined") window.alert("Could not copy to clipboard — please copy manually.");
+      });
+    } else if (typeof window !== "undefined") {
+      window.alert("Clipboard not available in this environment. Try in a browser.");
+    }
+  };
+
+  const doPrint = () => {
+    if (typeof window !== "undefined" && window.print) {
+      window.print();
+    } else {
+      // no-op in SSR / non-browser environments
+    }
+  };
+
+  return (
+    <div className="min-h-screen p-6 bg-gradient-to-b from-white via-slate-50 to-white">
+      <div className="max-w-3xl mx-auto">
+        <header className="mb-6">
+          <h1 className="text-3xl font-semibold text-slate-800">IB Subject Grade Predictor</h1>
+          <p className="mt-2 text-slate-600">Modern academic — enter IA and topic proficiency to get a data-informed predicted grade.</p>
+        </header>
+
+        <main className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <section className="md:col-span-2 space-y-4">
+            <div className="p-4 rounded-2xl shadow-sm bg-white border border-slate-100">
+              <label className="block text-sm font-medium text-slate-600">Subject</label>
+              <select
+                className="mt-2 w-full p-2 rounded-lg border bg-white"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+              >
+                {subjectKeys.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-sm text-slate-600">IA (internal assessment) %</label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={iaPercent}
+                    onChange={(e) => setIaPercent(Number(e.target.value))}
+                    className="w-full mt-2"
+                  />
+                  <div className="text-sm text-slate-700 mt-1">{iaPercent}%</div>
+                </div>
+
+                <div>
+                  <label className="text-sm text-slate-600">External exam (auto from topics)</label>
+                  <div className="mt-2 text-slate-700">{examPredPercent}%</div>
+
+                  <div className="mt-3 flex items-center gap-2">
+                    <input
+                      id="manual"
+                      type="checkbox"
+                      checked={manualExam}
+                      onChange={(e) => setManualExam(e.target.checked)}
+                      className="h-4 w-4"
+                    />
+                    <label htmlFor="manual" className="text-sm text-slate-600">Manual override (enter exam %)</label>
+                  </div>
+
+                  {manualExam && (
+                    <div className="mt-2">
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={manualExamPercent}
+                        onChange={(e) => setManualExamPercent(Number(e.target.value))}
+                        className="w-full"
+                      />
+                      <div className="text-sm mt-1">{manualExamPercent}%</div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white border border-slate-100 shadow-sm">
+              <h3 className="text-lg font-medium text-slate-800">Topic proficiency & exam emphasis</h3>
+              <p className="text-sm text-slate-500 mt-1">For each topic: set how often it appears (exam emphasis) and your self-rating (1=poor → 5=excellent).</p>
+
+              <div className="mt-4 space-y-4">
+                {config.topics.map((t) => (
+                  <div key={t.name} className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                    <div className="md:w-1/2">
+                      <div className="text-sm font-medium text-slate-700">{t.name}</div>
+                      <div className="text-xs text-slate-500">Appears ≈ {t.pct}% of exam content</div>
+                    </div>
+
+                    <div className="flex-1 grid grid-cols-2 gap-2 md:w-1/2 items-center">
+                      <div>
+                        <label className="text-xs text-slate-500">Your proficiency</label>
+                        <div className="mt-1 flex items-center gap-2">
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <button
+                              key={n}
+                              onClick={() => setProfs((p) => ({ ...p, [t.name]: n }))}
+                              className={`px-2 py-1 rounded-md border ${profs[t.name] === n ? "bg-blue-600 text-white border-transparent" : "bg-white text-slate-700"}`}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-xs text-slate-500">Quick estimate</label>
+                        <div className="mt-1 text-sm text-slate-700">{Math.round(proficiencyToPercent(profs[t.name] || 3) * 100)}%</div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white border border-slate-100 shadow-sm">
+              <h3 className="text-lg font-medium text-slate-800">Paper breakdown (weights)</h3>
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-lg p-3 bg-slate-50">
+                  <div className="text-xs text-slate-500">IA weight</div>
+                  <div className="text-lg font-semibold">{Math.round((config.iaWeight || 0.2) * 100)}%</div>
+                </div>
+
+                {config.papers.map((p) => (
+                  <div key={p.name} className="rounded-lg p-3 bg-slate-50">
+                    <div className="text-xs text-slate-500">{p.name}</div>
+                    <div className="text-lg font-semibold">{Math.round((p.weight || 0) * 100)}%</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <aside className="space-y-4">
+            <div className={`p-6 rounded-2xl shadow-xl transform transition duration-300 hover:scale-[1.01] ${gradeColor(predictedGrade)}`}>
+              <div className="flex items-baseline justify-between">
+                <div>
+                  <div className="text-sm opacity-80">Predicted IB Grade</div>
+                  <div className="text-5xl font-bold leading-tight">{predictedGrade}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-xs opacity-80">Final percentage (IA + exam)</div>
+                  <div className="text-2xl font-semibold">{finalPercent}%</div>
+                </div>
+              </div>
+
+              <div className="mt-4 text-sm opacity-90">
+                <strong>How to interpret:</strong>
+                <ul className="list-disc ml-5 mt-2">
+                  <li>This prediction uses your IA % and topic-level self-ratings to estimate exam performance.</li>
+                  <li>Manual override of the external exam % is available if you have mock/past-paper marks.</li>
+                </ul>
+              </div>
+
+              <div className="mt-4 flex gap-2">
+                <button onClick={copySummary} className="px-3 py-2 rounded-md bg-white/20 backdrop-blur text-sm border border-white/30">Copy summary</button>
+
+                <button onClick={doPrint} className="px-3 py-2 rounded-md bg-white/20 backdrop-blur text-sm border border-white/30">Print</button>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white border border-slate-100 shadow-sm">
+              <h4 className="text-sm font-medium text-slate-700">Notes & next steps</h4>
+              <ul className="mt-2 text-sm text-slate-600 list-disc ml-5 space-y-1">
+                <li>IB grade boundaries change per session — treat predicted grade as an estimate.</li>
+                <li>Improve the topics where you rated 1–3 first — target highest-exam-weight topics for maximum gain.</li>
+                <li>Deploy to Vercel: push to GitHub, create new project on Vercel, and import your repo.</li>
+              </ul>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white border border-slate-100 shadow-sm text-sm text-slate-600">
+              <strong>Quick deployment</strong>
+              <ol className="list-decimal ml-5 mt-2">
+                <li>Create a new React app with Tailwind and add this component as <code>src/App.jsx</code>.</li>
+                <li>Commit and push to GitHub.</li>
+                <li>In Vercel, choose "Import Project" → pick your GitHub repo → Deploy (default settings are fine).</li>
+              </ol>
+            </div>
+          </aside>
+        </main>
+
+        <footer className="mt-8 text-center text-xs text-slate-400">Built for quick predictions — not an official IB tool. Adjust inputs for best accuracy.</footer>
+      </div>
+    </div>
+  );
+}
